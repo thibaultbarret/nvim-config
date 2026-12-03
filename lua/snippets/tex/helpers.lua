@@ -210,7 +210,10 @@ local SECTION_ENTRY_FILE = "Premiere_page.tex"
 --   - command.lua  : inputsection, inputsectionpm (via create_section_file)
 --   - maths.lua    : chapinputequ, chapinputequl
 --   - table.lua    : chapinputtab
--- Pas utilisé par les figures, tableaux, captions… (ils gardent sanitize_label).
+--   - tikz.lua     : chapfiguretikz, chapfiguretikzfolder (via tikz_float_snippet)
+--   - schema.lua   : chapschema-tikz, chapschema-tikz-folder (via tikz_float_snippet)
+-- Pas utilisé par les snippets sans chapitre (figure, figuretikz, schema-tikz,
+-- table, tableinput, equ…) ni par les captions : ils gardent sanitize_label.
 --
 -- Le préfixe est relu à chaque expansion : modifier la ligne prelab suffit,
 -- sans recharger la config.
@@ -453,7 +456,8 @@ function M.tikz_input_snippet(trigger, in_folder)
     return ls.snippet(trigger, nodes, tikz_file_opts(in_folder))
 end
 
--- Snippet d'environnement flottant (figure, schema…) incluant le fichier TikZ
+-- Snippet d'environnement flottant (figure, schema…) incluant le fichier TikZ,
+-- label <label_prefix>:<prelab><nom> (snippets chapfiguretikz*, chapschema-tikz*)
 function M.tikz_float_snippet(trigger, env, label_prefix, in_folder)
     local ls = require("luasnip")
     local t, i, f = ls.text_node, ls.insert_node, ls.function_node
@@ -463,7 +467,7 @@ function M.tikz_float_snippet(trigger, env, label_prefix, in_folder)
     vim.list_extend(nodes, {
         t({ "", "    \\centering" }),
         t({ "", "    \\caption{", "        \\label{" .. label_prefix .. ":" }),
-        f(M.sanitize_label, { 1 }),
+        f(M.prelab_label, { 1 }),
         t({ "}", "        " }),
         rep(1),
         t({ "", "    }" }),
