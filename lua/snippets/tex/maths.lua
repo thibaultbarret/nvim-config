@@ -33,6 +33,13 @@ return {
         rep(1),
         t("}"),
     }),
+    -- inputequation : environnement equation dans la page, contenu dans
+    -- CHAPITRE-X/Equations/<Nom>.tex (créé vide en quittant le nom, jamais écrasé),
+    -- label equ:<prelab><nom>. Même principe que figuretikzchap.
+    -- Voir helpers.equation_input_snippet / create_equation_file.
+    helpers.equation_input_snippet("inputequation", false),
+    -- inputequationl : idem + \myequations{<Nom>} (comme equl par rapport à equ)
+    helpers.equation_input_snippet("inputequationl", true),
     -- dfrac
     s("dfrac", {
         t("\\dfrac{"),

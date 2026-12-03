@@ -203,7 +203,66 @@ function M.create_sibling_file(raw_name)
     write_new_file(vim.fs.joinpath(vim.fn.expand("%:p:h"), name .. ".tex"), {})
 end
 
+-- Fichier d'entrée d'un chapitre ou d'une section (créé par inputsectionpm)
 local SECTION_ENTRY_FILE = "Premiere_page.tex"
+
+-- ─── Préfixe de label par chapitre (« prelab ») ───────────────────────────
+--
+-- Convention : la première page du chapitre (CHAPITRE-X/Premiere_page.tex)
+-- peut contenir une ligne commentée
+--     % prelab: chap:ONF-
+-- Ce qui suit « prelab: » est inséré dans les labels, juste après le type :
+--     \label{sub:chap:ONF-calcul-sur-un-increment}
+-- Sans cette ligne, les labels restent inchangés (\label{sub:calcul-sur-un-increment}).
+--
+-- Utilisé par :
+--   - title.lua    : section, subsection, subsubsection (pas chapter)
+--   - command.lua  : inputsection, inputsectionpm (via create_section_file)
+--   - maths.lua    : inputequation, inputequationl
+-- Pas utilisé par les figures, tableaux, captions… (ils gardent sanitize_label).
+--
+-- Le préfixe est relu à chaque expansion : modifier la ligne prelab suffit,
+-- sans recharger la config.
+
+-- Capture le premier mot non blanc après « % prelab: »
+local PRELAB_PATTERN = "^%%%s*prelab:%s*(%S+)"
+
+-- Lignes de <chapitre>/Premiere_page.tex : le buffer s'il est ouvert (modifs non
+-- enregistrées comprises), sinon le fichier sur disque
+local function chapter_entry_lines()
+    local path = vim.fs.joinpath(M.find_chapter_dir(), SECTION_ENTRY_FILE)
+    local buf = vim.fn.bufnr(path)
+    if buf ~= -1 and vim.api.nvim_buf_is_loaded(buf) then
+        return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    end
+    if vim.uv.fs_stat(path) then
+        return vim.fn.readfile(path)
+    end
+    return {}
+end
+
+-- Préfixe déclaré par « % prelab: <préfixe> » dans la première page du chapitre ("" sinon)
+function M.label_prefix()
+    for _, line in ipairs(chapter_entry_lines()) do
+        local prefix = line:match(PRELAB_PATTERN)
+        if prefix then
+            return prefix
+        end
+    end
+    return ""
+end
+
+-- Label préfixé (sections, équations) : <prelab><titre-normalise>
+-- Le type (sec:, sub:, equ:…) est ajouté par l'appelant, devant.
+-- Ex : "Calcul sur un incrément" → "chap:ONF-calcul-sur-un-increment"
+function M.prelab_label_text(title)
+    return M.label_prefix() .. process_text(title or "")
+end
+
+-- Variante pour function_node LuaSnip : f(helpers.prelab_label, { <n° du nœud titre> })
+function M.prelab_label(args, snip)
+    return M.prelab_label_text(args[1][1])
+end
 
 -- Niveau de titre selon la profondeur du dossier sous CHAPITRE-*/ANNEXE-*
 -- (mêmes préfixes de label que snippets/tex/title.lua)
@@ -213,11 +272,14 @@ local SECTION_LEVELS = {
     { command = "subsubsection", label = "ssub" },
 }
 
--- Profondeur de `dir` sous le dossier du chapitre (1 = section directe)
+-- Profondeur de `dir` sous le dossier du chapitre
+-- (0 = dossier du chapitre lui-même, 1 = section directe, 2 = sous-section…)
 local function depth_below_chapter(dir)
     local rel = vim.fs.relpath(M.find_chapter_dir(), dir) or ""
     local depth = 0
-    for _ in rel:gmatch("[^/]+") do
+    -- relpath renvoie "." pour le dossier du chapitre : ignoré, sinon compté comme un niveau.
+    -- shortcut: un dossier dont le nom commence par "." n'est pas compté non plus.
+    for _ in rel:gmatch("[^/.][^/]*") do
         depth = depth + 1
     end
     return depth
@@ -241,7 +303,7 @@ function M.create_section_file(raw_title)
     local level = M.section_level(section_dir)
     write_new_file(vim.fs.joinpath(section_dir, SECTION_ENTRY_FILE), {
         "\\" .. level.command .. "{" .. raw_title .. "}",
-        "\\label{" .. level.label .. ":" .. process_text(raw_title) .. "}",
+        "\\label{" .. level.label .. ":" .. M.prelab_label_text(raw_title) .. "}",
         "",
     })
 end
@@ -315,6 +377,46 @@ function M.input_section_snippet(trigger)
     )
 end
 
+-- ─── Titre de section écrit directement dans la page (snippet inputsection) ──
+
+-- Niveau d'un titre écrit dans le fichier courant : un cran sous son dossier
+--   CHAPITRE-X/*.tex          → section        (label sec:)
+--   CHAPITRE-X/Sec/*.tex      → subsection     (label sub:)
+--   CHAPITRE-X/Sec/Sub/*.tex  → subsubsection  (label ssub:), plafonné au-delà
+-- Cohérent avec inputsectionpm : Sec/Premiere_page.tex porte le \section,
+-- donc les titres écrits ensuite dans ce dossier sont des \subsection.
+-- Hors d'un CHAPITRE-*/ANNEXE-* : toujours \section.
+function M.current_section_level()
+    local depth = depth_below_chapter(vim.fn.expand("%:p:h")) + 1
+    return SECTION_LEVELS[math.min(depth, #SECTION_LEVELS)]
+end
+
+-- Snippet « inputsection » (command.lua). Insère dans la page courante,
+-- sans créer de dossier ni de Premiere_page.tex (≠ inputsectionpm) :
+--     \subsection{Calcul sur un incrément}
+--     \label{sub:<prelab>calcul-sur-un-increment}
+-- Le niveau est calculé à l'expansion (current_section_level), le label suit le titre tapé.
+function M.section_here_snippet(trigger)
+    local ls = require("luasnip")
+    local t, i, f = ls.text_node, ls.insert_node, ls.function_node
+    return ls.snippet(trigger, {
+        t("\\"),
+        f(function()
+            return M.current_section_level().command
+        end),
+        t("{"),
+        i(1, "Titre de la section"),
+        t({ "}", "\\label{" }),
+        f(function()
+            return M.current_section_level().label
+        end),
+        t(":"),
+        f(M.prelab_label, { 1 }),
+        t({ "}", "" }),
+        i(0),
+    })
+end
+
 -- ─── Constructeurs de snippets TikZ liés au chapitre ───────────────────────
 
 -- Options LuaSnip : crée le fichier TikZ en quittant le nœud de nom (1)
@@ -374,6 +476,68 @@ function M.tikz_float_snippet(trigger, env, label_prefix, in_folder)
         t({ "", "\\end{" .. env .. "}" }),
     })
     return ls.snippet(trigger, nodes, tikz_file_opts(in_folder))
+end
+
+-- ─── Équations dans <chapitre>/Equations/ (snippets inputequation[l]) ──────
+--
+-- Même principe que figuretikzchap : l'environnement reste dans la page,
+-- le contenu est dans un fichier séparé du dossier du chapitre.
+
+-- Dossier des équations, sous CHAPITRE-X/ (créé au besoin par write_new_file)
+local EQUATIONS_DIR = "Equations"
+
+-- Crée <chapitre>/Equations/<Nom>.tex (vide). Ne remplace jamais un fichier existant.
+-- Nom de fichier : filename_from_text ("Calcul sur un incrément" → "Calcul_sur_un_increment"),
+-- comme inputdir/inputsectionpm, et non le format Tikz (title_from_text).
+function M.create_equation_file(raw_name)
+    local name = M.filename_from_text(raw_name)
+    if name == "" then
+        return
+    end
+    write_new_file(vim.fs.joinpath(M.find_chapter_dir(), EQUATIONS_DIR, name .. ".tex"), {})
+end
+
+-- \begin{equation} % <Nom>
+--     \input{<CHAPITRE>/Equations/<Nom>.tex}
+--     \label{equ:<prelab><nom>}
+-- \end{equation}
+-- [\myequations{<Nom>}]  + création du fichier en quittant le nom
+--
+-- Snippets « inputequation » (with_myequations = false) et « inputequationl »
+-- (true, ajoute \myequations comme le snippet equl) enregistrés dans maths.lua.
+-- Le label reprend le prelab du chapitre (voir prelab_label).
+-- Le chemin de l'\input part du dossier du chapitre : suppose une compilation
+-- depuis la racine du manuscrit (même hypothèse que figuretikzchap).
+function M.equation_input_snippet(trigger, with_myequations)
+    local ls = require("luasnip")
+    local events = require("luasnip.util.events")
+    local t, i, f = ls.text_node, ls.insert_node, ls.function_node
+    local rep = require("luasnip.extras").rep
+    local nodes = {
+        t("\\begin{equation} % "),
+        i(1, "Nom de l'équation"),
+        t({ "", "    \\input{" }),
+        f(M.chapter_name),
+        t("/" .. EQUATIONS_DIR .. "/"),
+        f(M.sanitize_filename, { 1 }),
+        t({ ".tex}", "    \\label{equ:" }),
+        f(M.prelab_label, { 1 }),
+        t({ "}", "\\end{equation}" }),
+    }
+    if with_myequations then
+        vim.list_extend(nodes, { t({ "", "\\myequations{" }), rep(1), t("}") })
+    end
+    vim.list_extend(nodes, { t({ "", "" }), i(0) })
+    -- Création au moment où l'on quitte le nom (nœud 1), une fois le titre définitif
+    return ls.snippet(trigger, nodes, {
+        callbacks = {
+            [1] = {
+                [events.leave] = function(node)
+                    M.create_equation_file(node:get_text()[1])
+                end,
+            },
+        },
+    })
 end
 
 return M

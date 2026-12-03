@@ -18,8 +18,15 @@ return { -- Snippet pour \input{}
     --
     -- \input{<CHAPITRE|ANNEXE>/<sous-dossier>/<Nom_du_fichier>.tex} + création du fichier
     helpers.input_here_snippet("inputdir"),
-    -- \input{<dossier courant>/<Nom_de_section>/Premiere_page.tex} + \section adaptée au niveau
-    helpers.input_section_snippet("inputsection"),
+    -- inputsectionpm (ex-« inputsection ») :
+    -- \input{<dossier courant>/<Nom_de_section>/Premiere_page.tex} + création du dossier
+    -- et du fichier avec \section adaptée au niveau et label préfixé par le prelab.
+    -- Voir helpers.input_section_snippet / create_section_file.
+    helpers.input_section_snippet("inputsectionpm"),
+    -- inputsection : titre écrit directement dans la page, sans créer de fichier.
+    -- Niveau selon le dossier du fichier courant (CHAPITRE-X/ → section, Sec/ → subsection…),
+    -- label préfixé par le prelab. Voir helpers.section_here_snippet / current_section_level.
+    helpers.section_here_snippet("inputsection"),
     --
     -- Snippet pour \include{} (alternative à input)
     s("include", {
