@@ -56,7 +56,33 @@ map("n", "N", "Nzzzv", { desc = "Previous search result (centered)" })
 -- Tout selectionner
 map({ "n" }, "<leader>aa", "ggVG", { desc = "Select all" })
 
--- Ouvrir fichier à partir du path dans un nouveau buffer
+-- Déplace le buffer courant juste à droite de `prev_buf` dans bufferline.
+-- Un buffer neuf y est déjà (sort_by = "insert_after_current"), pas un buffer déjà ouvert.
+local function move_buffer_after(prev_buf)
+    local ok, bufferline_state = pcall(require, "bufferline.state")
+    if not ok then
+        return
+    end
+    vim.cmd.redrawtabline() -- met à jour l'ordre connu de bufferline
+    local function index_of(buf)
+        for index, item in ipairs(bufferline_state.components) do
+            if item.id == buf then
+                return index
+            end
+        end
+    end
+    local from, after = index_of(vim.api.nvim_get_current_buf()), index_of(prev_buf)
+    if not (from and after) then
+        return
+    end
+    local command = from > after and "BufferLineMovePrev" or "BufferLineMoveNext"
+    local steps = from > after and (from - after - 1) or (after - from)
+    for _ = 1, steps do
+        vim.cmd(command)
+    end
+end
+
+-- Ouvrir fichier à partir du path dans un buffer placé à droite du courant
 map("n", "<leader>ofb", function()
     local line = vim.api.nvim_get_current_line()
     local col = vim.api.nvim_win_get_cursor(0)[2] + 1
@@ -86,11 +112,13 @@ map("n", "<leader>ofb", function()
     end
 
     if filename then
-        vim.cmd("edit " .. filename)
+        local prev_buf = vim.api.nvim_get_current_buf()
+        vim.cmd.edit(vim.fn.fnameescape(filename))
+        move_buffer_after(prev_buf)
     else
         vim.notify("Aucun fichier trouvé sous le curseur", vim.log.levels.WARN)
     end
-end, { desc = "Open file in new buffer" })
+end, { desc = "Open file under cursor in buffer to the right" })
 
 -- Ouvrir fichier à partir du path dans un split vertical
 map("n", "<leader>ofvs", "yi{:vsplit <C-r>0<CR>", { desc = "Open file in vertical split" })
