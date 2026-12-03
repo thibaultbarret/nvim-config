@@ -86,24 +86,10 @@ function M.sanitize_label(args, snip)
     return process_text(text)
 end
 
--- Transforme un texte libre en nom de fichier (capitalisé)
-function M.title_from_text(text)
-    text = process_text(text or "")
-
-    -- Capitaliser la première lettre
-    if text:len() > 0 then
-        text = text:sub(1, 1):upper() .. text:sub(2)
-    end
-
-    return text
-end
-
-function M.sanitize_title(args, snip)
-    return M.title_from_text(args[1][1])
-end
-
 -- Transforme un texte libre en nom de fichier : accents retirés, casse conservée,
--- séparateurs remplacés par "_" ("Calcul sur un incrément" → "Calcul_sur_un_increment")
+-- séparateurs remplacés par "_" ("Calcul sur un incrément" → "Calcul_sur_un_increment").
+-- Format unique de tous les fichiers créés ou inclus par les snippets (sections,
+-- équations, TikZ, schémas, tableaux) et de \tikzsetnextfilename, qui accepte les "_".
 function M.filename_from_text(text)
     text = text or ""
     for accented, plain in pairs(accent_map) do
@@ -173,6 +159,10 @@ function M.current_dir_from_root()
     return dir_from_root(vim.fn.expand("%:p:h"))
 end
 
+-- En-tête des fichiers inclus créés pour les figures TikZ et les équations :
+-- désactive LTeX (correcteur) et tex-fmt (formateur) sur ces fichiers.
+local INCLUDED_FILE_HEADER = { "% LTeX: enabled=false", "% tex-fmt: off", "%" }
+
 -- Écrit un nouveau fichier (et ses dossiers). Ne remplace jamais un fichier existant.
 local function write_new_file(path, content)
     if vim.uv.fs_stat(path) then
@@ -218,7 +208,8 @@ local SECTION_ENTRY_FILE = "Premiere_page.tex"
 -- Utilisé par :
 --   - title.lua    : section, subsection, subsubsection (pas chapter)
 --   - command.lua  : inputsection, inputsectionpm (via create_section_file)
---   - maths.lua    : inputequation, inputequationl
+--   - maths.lua    : chapinputequ, chapinputequl
+--   - table.lua    : chapinputtab
 -- Pas utilisé par les figures, tableaux, captions… (ils gardent sanitize_label).
 --
 -- Le préfixe est relu à chaque expansion : modifier la ligne prelab suffit,
@@ -315,12 +306,12 @@ end
 
 local FOLDER_FIGURE_FILE = "figure.tex"
 
--- Crée un tikzpicture vide dans le dossier du chapitre :
+-- Crée un tikzpicture vide (précédé de INCLUDED_FILE_HEADER) dans le dossier du chapitre :
 --   in_folder = false : <chapitre>/Tikz/<Nom>.tex
 --   in_folder = true  : <chapitre>/Tikz/<Nom>/figure.tex
 -- Ne remplace jamais un fichier existant.
 function M.create_tikz_file(raw_name, in_folder)
-    local name = M.title_from_text(raw_name)
+    local name = M.filename_from_text(raw_name)
     if name == "" then
         return
     end
@@ -329,7 +320,10 @@ function M.create_tikz_file(raw_name, in_folder)
     local path = in_folder and vim.fs.joinpath(tikz_dir, name, FOLDER_FIGURE_FILE)
         or vim.fs.joinpath(tikz_dir, name .. ".tex")
 
-    write_new_file(path, { "\\begin{tikzpicture}", "    ", "\\end{tikzpicture}" })
+    write_new_file(
+        path,
+        vim.list_extend(vim.deepcopy(INCLUDED_FILE_HEADER), { "\\begin{tikzpicture}", "    ", "\\end{tikzpicture}" })
+    )
 end
 
 -- ─── Snippet \input relatif au dossier courant ─────────────────────────────
@@ -440,11 +434,11 @@ local function tikz_input_nodes(indent, in_folder)
     local suffix = in_folder and ("/" .. FOLDER_FIGURE_FILE) or ".tex"
     return {
         t({ "", indent .. "\\tikzsetnextfilename{" }),
-        f(M.sanitize_title, { 1 }),
+        f(M.sanitize_filename, { 1 }),
         t({ "}", indent .. "\\input{" }),
         f(M.chapter_name),
         t("/" .. TIKZ_DIR .. "/"),
-        f(M.sanitize_title, { 1 }),
+        f(M.sanitize_filename, { 1 }),
         t(suffix .. "}"),
     }
 end
@@ -478,23 +472,60 @@ function M.tikz_float_snippet(trigger, env, label_prefix, in_folder)
     return ls.snippet(trigger, nodes, tikz_file_opts(in_folder))
 end
 
--- ─── Équations dans <chapitre>/Equations/ (snippets inputequation[l]) ──────
+-- ─── Fichiers inclus depuis <chapitre>/<Dossier>/ (snippets chap*) ─────────
 --
--- Même principe que figuretikzchap : l'environnement reste dans la page,
--- le contenu est dans un fichier séparé du dossier du chapitre.
+-- Convention de nommage : tout snippet qui crée un fichier dans un dossier du
+-- chapitre (Tikz/, Equations/, Tables/) a un déclencheur qui commence par « chap »
+-- (chapinputtikz, chapfiguretikz, chapschema-tikz, chapinputequ[l], chapinputtab…).
+-- L'environnement reste dans la page, le contenu est dans un fichier séparé.
 
--- Dossier des équations, sous CHAPITRE-X/ (créé au besoin par write_new_file)
+-- Dossiers sous CHAPITRE-X/ (créés au besoin par write_new_file)
 local EQUATIONS_DIR = "Equations"
+local TABLES_DIR = "Tables"
 
--- Crée <chapitre>/Equations/<Nom>.tex (vide). Ne remplace jamais un fichier existant.
--- Nom de fichier : filename_from_text ("Calcul sur un incrément" → "Calcul_sur_un_increment"),
--- comme inputdir/inputsectionpm, et non le format Tikz (title_from_text).
-function M.create_equation_file(raw_name)
+-- Crée <chapitre>/<subdir>/<Nom>.tex avec `content`. Ne remplace jamais un fichier existant.
+-- Nom de fichier : filename_from_text ("Calcul sur un incrément" → "Calcul_sur_un_increment").
+local function create_chapter_file(subdir, raw_name, content)
     local name = M.filename_from_text(raw_name)
     if name == "" then
         return
     end
-    write_new_file(vim.fs.joinpath(M.find_chapter_dir(), EQUATIONS_DIR, name .. ".tex"), {})
+    write_new_file(vim.fs.joinpath(M.find_chapter_dir(), subdir, name .. ".tex"), content)
+end
+
+-- Options LuaSnip : appelle create_fn(titre) en quittant le nœud de nom (1),
+-- une fois le titre définitif
+local function create_on_name_leave(create_fn)
+    local events = require("luasnip.util.events")
+    return {
+        callbacks = {
+            [1] = {
+                [events.leave] = function(node)
+                    create_fn(node:get_text()[1])
+                end,
+            },
+        },
+    }
+end
+
+-- Nœuds \input{<CHAPITRE>/<subdir>/<Nom>.tex} (sans retour à la ligne)
+local function chapter_input_nodes(subdir)
+    local ls = require("luasnip")
+    local t, f = ls.text_node, ls.function_node
+    return {
+        t("\\input{"),
+        f(M.chapter_name),
+        t("/" .. subdir .. "/"),
+        f(M.sanitize_filename, { 1 }),
+        t(".tex}"),
+    }
+end
+
+-- ─── Équations (chapinputequ, chapinputequl) ──────────────────────────────
+
+-- Crée <chapitre>/Equations/<Nom>.tex (en-tête LTeX/tex-fmt seul)
+function M.create_equation_file(raw_name)
+    create_chapter_file(EQUATIONS_DIR, raw_name, INCLUDED_FILE_HEADER)
 end
 
 -- \begin{equation} % <Nom>
@@ -503,41 +534,61 @@ end
 -- \end{equation}
 -- [\myequations{<Nom>}]  + création du fichier en quittant le nom
 --
--- Snippets « inputequation » (with_myequations = false) et « inputequationl »
+-- Snippets « chapinputequ » (with_myequations = false) et « chapinputequl »
 -- (true, ajoute \myequations comme le snippet equl) enregistrés dans maths.lua.
 -- Le label reprend le prelab du chapitre (voir prelab_label).
 -- Le chemin de l'\input part du dossier du chapitre : suppose une compilation
--- depuis la racine du manuscrit (même hypothèse que figuretikzchap).
+-- depuis la racine du manuscrit (même hypothèse que chapfiguretikz).
 function M.equation_input_snippet(trigger, with_myequations)
     local ls = require("luasnip")
-    local events = require("luasnip.util.events")
     local t, i, f = ls.text_node, ls.insert_node, ls.function_node
     local rep = require("luasnip.extras").rep
-    local nodes = {
-        t("\\begin{equation} % "),
-        i(1, "Nom de l'équation"),
-        t({ "", "    \\input{" }),
-        f(M.chapter_name),
-        t("/" .. EQUATIONS_DIR .. "/"),
-        f(M.sanitize_filename, { 1 }),
-        t({ ".tex}", "    \\label{equ:" }),
+    local nodes = { t("\\begin{equation} % "), i(1, "Nom de l'équation"), t({ "", "    " }) }
+    vim.list_extend(nodes, chapter_input_nodes(EQUATIONS_DIR))
+    vim.list_extend(nodes, {
+        t({ "", "    \\label{equ:" }),
         f(M.prelab_label, { 1 }),
         t({ "}", "\\end{equation}" }),
-    }
+    })
     if with_myequations then
         vim.list_extend(nodes, { t({ "", "\\myequations{" }), rep(1), t("}") })
     end
     vim.list_extend(nodes, { t({ "", "" }), i(0) })
-    -- Création au moment où l'on quitte le nom (nœud 1), une fois le titre définitif
-    return ls.snippet(trigger, nodes, {
-        callbacks = {
-            [1] = {
-                [events.leave] = function(node)
-                    M.create_equation_file(node:get_text()[1])
-                end,
-            },
-        },
+    return ls.snippet(trigger, nodes, create_on_name_leave(M.create_equation_file))
+end
+
+-- ─── Tableaux (chapinputtab) ──────────────────────────────────────────────
+
+-- Crée <chapitre>/Tables/<Nom>.tex (vide : pas d'en-tête LTeX/tex-fmt, le texte
+-- des tableaux reste vérifié par LTeX)
+function M.create_table_file(raw_name)
+    create_chapter_file(TABLES_DIR, raw_name, {})
+end
+
+-- \begin{table}[h!] % <Nom>
+--     \input{<CHAPITRE>/Tables/<Nom>.tex}
+--     \centering
+--     \caption{
+--         \label{tab:<prelab><nom>}
+--         <Nom>
+--     }
+-- \end{table}
+-- Même mise en page que tableinput (table.lua), label préfixé par le prelab.
+function M.table_input_snippet(trigger)
+    local ls = require("luasnip")
+    local t, i, f = ls.text_node, ls.insert_node, ls.function_node
+    local rep = require("luasnip.extras").rep
+    local nodes = { t("\\begin{table}[h!] % "), i(1, "Nom du tableau"), t({ "", "    " }) }
+    vim.list_extend(nodes, chapter_input_nodes(TABLES_DIR))
+    vim.list_extend(nodes, {
+        t({ "", "    \\centering", "    \\caption{", "        \\label{tab:" }),
+        f(M.prelab_label, { 1 }),
+        t({ "}", "        " }),
+        rep(1),
+        t({ "", "    }", "\\end{table}", "" }),
+        i(0),
     })
+    return ls.snippet(trigger, nodes, create_on_name_leave(M.create_table_file))
 end
 
 return M

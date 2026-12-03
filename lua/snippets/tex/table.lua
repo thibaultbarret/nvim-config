@@ -25,7 +25,7 @@ return {
         t("\\begin{table}[h!] % "),
         i(1),
         t({ "", "    \\input{Tables/" }),
-        f(helpers.sanitize_title, { 1 }),
+        f(helpers.sanitize_filename, { 1 }),
         t({ ".tex}", "    \\centering" }),
         t({ "", "    \\caption{", "        \\label{tab:" }),
         f(helpers.sanitize_label, { 1 }),
@@ -35,4 +35,8 @@ return {
         t({ "", "\\end{table}" }),
         i(0),
     }),
+    -- chapinputtab : table dans la page, contenu dans CHAPITRE-X/Tables/<Nom>.tex
+    -- (créé vide en quittant le nom, jamais écrasé), label tab:<prelab><nom>.
+    -- Voir helpers.table_input_snippet. (tableinput, lui, ne crée rien et pointe vers Tables/.)
+    helpers.table_input_snippet("chapinputtab"),
 }
