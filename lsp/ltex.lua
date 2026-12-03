@@ -50,6 +50,9 @@ vim.api.nvim_create_autocmd("BufWritePost", {
 ---@type vim.lsp.Config
 return {
     cmd = { "ltex-ls" },
+    -- Sans -Xmx, la JVM peut prendre ¼ de la RAM et ne la rend pas : ~780 → ~630 Mo,
+    -- mêmes diagnostics et même durée (384m doublait le temps d'analyse)
+    cmd_env = { JAVA_OPTS = "-Xmx512m -XX:+UseSerialGC" },
     filetypes = filetypes,
     root_markers = { ".git" },
     get_language_id = get_language_id,
