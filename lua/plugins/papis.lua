@@ -13,6 +13,7 @@ local CATEGORIES = {
     { key = "logiciels_ef", label = "Éléments finis", group = LOGICIEL },
     { key = "logiciels_cin", label = "CIN", group = LOGICIEL },
     { key = "logiciels_loi", label = "Lois", group = LOGICIEL },
+    { key = "logiciels_identification", label = "Iden", group = LOGICIEL },
     { key = "essai_homogene", label = "Homogène", group = ESSAI },
     { key = "essai_heterogene", label = "Hétérogène", group = ESSAI },
     { key = "essai_temperature", label = "Température", group = ESSAI },
