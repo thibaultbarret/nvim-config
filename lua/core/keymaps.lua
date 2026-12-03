@@ -139,10 +139,11 @@ map("n", "<leader>rew", function()
     )
 end, { desc = "Remplacer le mot sous le curseur globalement" })
 
--- Accepter la suggestion Copilot. Pas <C-m> : c'est le même code que <CR>, Entrée
--- acceptait alors la suggestion. Quand le menu nvim-cmp est ouvert, <C-y> valide
--- d'abord la complétion ; sans suggestion Copilot, n'insère rien.
-map("i", "<C-y>", 'copilot#Accept("")', {
+-- Accepter la suggestion Copilot (Option droite + l dans WezTerm). Ni <C-m> (même code
+-- que <CR>) ni <C-y> (le preset nvim-cmp valide l'élément du menu, parfois un snippet).
+-- Sans suggestion Copilot, n'insère rien.
+-- Copilot est chargé à la demande (absent en LaTeX) : sans garde, E117 Unknown function
+map("i", "<M-l>", 'get(g:, "loaded_copilot") ? copilot#Accept("") : ""', {
     desc = "Copilot Accept",
     expr = true,
     replace_keycodes = false,
