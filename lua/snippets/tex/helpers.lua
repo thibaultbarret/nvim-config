@@ -210,7 +210,7 @@ local SECTION_ENTRY_FILE = "Premiere_page.tex"
 --   - command.lua  : inputsection, inputsectionpm (via create_section_file)
 --   - maths.lua    : chapinputequ, chapinputequl
 --   - table.lua    : chapinputtab
---   - tikz.lua     : chapfiguretikz, chapfiguretikzfolder (via tikz_float_snippet)
+--   - tikz.lua     : chapfiguretikz[folder], chapsubfiguretikz[folder] (via tikz_float_snippet)
 --   - schema.lua   : chapschema-tikz, chapschema-tikz-folder (via tikz_float_snippet)
 -- Pas utilisé par les snippets sans chapitre (figure, figuretikz, schema-tikz,
 -- table, tableinput, equ…) ni par les captions : ils gardent sanitize_label.
@@ -457,12 +457,13 @@ function M.tikz_input_snippet(trigger, in_folder)
 end
 
 -- Snippet d'environnement flottant (figure, schema…) incluant le fichier TikZ,
--- label <label_prefix>:<prelab><nom> (snippets chapfiguretikz*, chapschema-tikz*)
-function M.tikz_float_snippet(trigger, env, label_prefix, in_folder)
+-- label <label_prefix>:<prelab><nom> (snippets chapfiguretikz*, chapsubfiguretikz*,
+-- chapschema-tikz*). env_args : options après \begin{env} (défaut "[h!]")
+function M.tikz_float_snippet(trigger, env, label_prefix, in_folder, env_args)
     local ls = require("luasnip")
     local t, i, f = ls.text_node, ls.insert_node, ls.function_node
     local rep = require("luasnip.extras").rep
-    local nodes = { t("\\begin{" .. env .. "}[h!] % "), i(1) }
+    local nodes = { t("\\begin{" .. env .. "}" .. (env_args or "[h!]") .. " % "), i(1) }
     vim.list_extend(nodes, tikz_input_nodes("    ", in_folder))
     vim.list_extend(nodes, {
         t({ "", "    \\centering" }),

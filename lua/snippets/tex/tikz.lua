@@ -76,6 +76,9 @@ return {
     -- Figure + création du fichier TikZ dans le chapitre
     helpers.tikz_float_snippet("chapfiguretikz", "figure", "fig", false),
     helpers.tikz_float_snippet("chapfiguretikzfolder", "figure", "fig", true),
+    -- Sous-figure + création du fichier TikZ dans le chapitre (même mise en page que subfig)
+    helpers.tikz_float_snippet("chapsubfiguretikz", "subfigure", "subfig", false, "[b]{\\linewidth}"),
+    helpers.tikz_float_snippet("chapsubfiguretikzfolder", "subfigure", "subfig", true, "[b]{\\linewidth}"),
     -- Figure with externalization
     s("figuretikz", {
         t("\\begin{figure}[h!] % "),
