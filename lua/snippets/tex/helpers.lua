@@ -285,8 +285,16 @@ function M.section_level(section_dir)
     return SECTION_LEVELS[math.min(math.max(depth, 1), #SECTION_LEVELS)]
 end
 
--- Crée <dossier courant>/<Nom_de_section>/Premiere_page.tex
--- contenant le titre au bon niveau et son label
+-- Écrit `path` contenant le titre au niveau `level` et son label
+local function write_section_file(path, level, raw_title)
+    write_new_file(path, {
+        "\\" .. level.command .. "{" .. raw_title .. "}",
+        "\\label{" .. level.label .. ":" .. M.prelab_label_text(raw_title) .. "}",
+        "",
+    })
+end
+
+-- Crée <dossier courant>/<Nom_de_section>/Premiere_page.tex (inputsectionpm)
 function M.create_section_file(raw_title)
     local name = M.filename_from_text(raw_title)
     if name == "" then
@@ -294,12 +302,22 @@ function M.create_section_file(raw_title)
     end
 
     local section_dir = vim.fs.joinpath(vim.fn.expand("%:p:h"), name)
-    local level = M.section_level(section_dir)
-    write_new_file(vim.fs.joinpath(section_dir, SECTION_ENTRY_FILE), {
-        "\\" .. level.command .. "{" .. raw_title .. "}",
-        "\\label{" .. level.label .. ":" .. M.prelab_label_text(raw_title) .. "}",
-        "",
-    })
+    write_section_file(vim.fs.joinpath(section_dir, SECTION_ENTRY_FILE), M.section_level(section_dir), raw_title)
+end
+
+-- Crée <dossier courant>/<Nom_de_section>.tex (inputsection) : même niveau
+-- qu'un titre écrit dans la page courante (current_section_level)
+function M.create_section_sibling_file(raw_title)
+    local name = M.filename_from_text(raw_title)
+    if name == "" then
+        return
+    end
+
+    write_section_file(
+        vim.fs.joinpath(vim.fn.expand("%:p:h"), name .. ".tex"),
+        M.current_section_level(),
+        raw_title
+    )
 end
 
 function M.chapter_name()
@@ -374,44 +392,28 @@ function M.input_section_snippet(trigger)
     )
 end
 
--- ─── Titre de section écrit directement dans la page (snippet inputsection) ──
+-- \\input{<dossier courant>/<Nom_de_section>.tex}
+-- + création du fichier avec \\section/\\subsection/\\subsubsection + label
+function M.input_section_file_snippet(trigger)
+    return input_snippet(
+        trigger,
+        "Titre de la section",
+        M.current_dir_from_root,
+        ".tex",
+        M.create_section_sibling_file
+    )
+end
 
--- Niveau d'un titre écrit dans le fichier courant : un cran sous son dossier
+-- Niveau d'un titre écrit dans un fichier du dossier courant : un cran sous ce dossier
 --   CHAPITRE-X/*.tex          → section        (label sec:)
 --   CHAPITRE-X/Sec/*.tex      → subsection     (label sub:)
 --   CHAPITRE-X/Sec/Sub/*.tex  → subsubsection  (label ssub:), plafonné au-delà
--- Cohérent avec inputsectionpm : Sec/Premiere_page.tex porte le \section,
--- donc les titres écrits ensuite dans ce dossier sont des \subsection.
--- Hors d'un CHAPITRE-*/ANNEXE-* : toujours \section.
+-- Cohérent avec inputsectionpm : Sec/Premiere_page.tex porte le \\section,
+-- donc les fichiers créés ensuite dans ce dossier portent des \\subsection.
+-- Hors d'un CHAPITRE-*/ANNEXE-* : toujours \\section.
 function M.current_section_level()
     local depth = depth_below_chapter(vim.fn.expand("%:p:h")) + 1
     return SECTION_LEVELS[math.min(depth, #SECTION_LEVELS)]
-end
-
--- Snippet « inputsection » (command.lua). Insère dans la page courante,
--- sans créer de dossier ni de Premiere_page.tex (≠ inputsectionpm) :
---     \subsection{Calcul sur un incrément}
---     \label{sub:<prelab>calcul-sur-un-increment}
--- Le niveau est calculé à l'expansion (current_section_level), le label suit le titre tapé.
-function M.section_here_snippet(trigger)
-    local ls = require("luasnip")
-    local t, i, f = ls.text_node, ls.insert_node, ls.function_node
-    return ls.snippet(trigger, {
-        t("\\"),
-        f(function()
-            return M.current_section_level().command
-        end),
-        t("{"),
-        i(1, "Titre de la section"),
-        t({ "}", "\\label{" }),
-        f(function()
-            return M.current_section_level().label
-        end),
-        t(":"),
-        f(M.prelab_label, { 1 }),
-        t({ "}", "" }),
-        i(0),
-    })
 end
 
 -- ─── Constructeurs de snippets TikZ liés au chapitre ───────────────────────
